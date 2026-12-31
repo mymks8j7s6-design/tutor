@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>معلمي</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;600;700&display=swap">
+<style>
+/* layout: single RTL column: ask -> explanation -> follow-up -> quiz */
+:root{--bg:#eef4f2;--card:#fff;--fg:#12302c;--mute:#53706b;--line:#cbdcd7;--accent:#0e7c66;--on:#fff;--mark:#ffe28a;--good:#dcf3e4;--bad:#fbe0dc}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1b19;--card:#162825;--fg:#e6f2ef;--mute:#9bb8b2;--line:#2c4641;--accent:#4fd1b0;--on:#06231c;--mark:#7a6418;--good:#1c4a31;--bad:#57291f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1b19;--card:#162825;--fg:#e6f2ef;--mute:#9bb8b2;--line:#2c4641;--accent:#4fd1b0;--on:#06231c;--mark:#7a6418;--good:#1c4a31;--bad:#57291f;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.9 "Readex Pro",system-ui,sans-serif}
+main{direction:rtl;max-width:640px;margin:auto;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:28px}h1 span{background:linear-gradient(transparent 60%,var(--mark) 60%)}
+h2{margin:0 0 8px;font-size:18px}p{margin:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+input,select,button{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:10px 12px;width:100%;box-sizing:border-box}
+button{cursor:pointer;font-weight:600}
+.main{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
+fieldset{border:0;padding:0;margin:0 0 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+legend{font-weight:600;padding:0;margin-bottom:8px}
+.opt{text-align:start}.opt.sel{border-color:var(--accent);border-width:2px}
+.opt.ok{background:var(--good)}.opt.no{background:var(--bad)}
+.why,.note{color:var(--mute);font-size:14px}
+</style>
+<style>body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<main>
+<header><h1><span>معلمي</span></h1><p class="note">اكتب اسم الدرس، أشرحه لك، وبعدين أختبرك.</p></header>
+<section><form id="f" class="stack">
+<input id="lesson" placeholder="مثال: البناء الضوئي" aria-label="اسم الدرس" required maxlength="300">
+<select id="level" aria-label="المرحلة"><option>ابتدائي</option><option selected>متوسط</option><option>ثانوي</option><option>جامعي</option></select>
+<button class="main" id="go">اشرح لي</button>
+</form></section>
+<p id="msg" role="status"></p>
+<section id="exp" hidden><h2>الشرح</h2><div id="text" class="text" aria-live="polite"></div></section>
+<section id="more" class="stack" hidden>
+<form id="qf" class="stack"><input id="q" placeholder="ما فهمت شي؟ اسأل هنا" aria-label="سؤالك" required maxlength="500"><button id="ask">اسأل</button></form>
+<button class="main" id="test">اختبرني</button>
+</section>
+<section id="quiz" hidden></section>
+<footer class="note" style="text-align:center">تصميم: فهد البلوي</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let busy=false,explanation="",lesson="",level="";
+const errText=e=>e.message==="429"?"طلبات كثيرة، انتظر دقيقة.":"ما قدرت أكمل، حاول مرة ثانية.";
+function lock(v){busy=v;["go","ask","test"].forEach(i=>$(i).disabled=v)}
+async function api(body){
+  const r=await fetch("/api/chat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({lesson,level,explanation,...body})});
+  if(!r.ok)throw new Error(r.status);
+  return r.json();
+}
+async function chat(body,prefix){
+  if(busy)return false;
+  lock(true);$("msg").textContent="";$("exp").hidden=false;
+  const before=prefix?$("text").textContent+"\n\n"+prefix+"\n":"";
+  $("text").textContent=before+"أفكّر...";
+  try{
+    const {text}=await api(body);
+    if(body.action==="explain")explanation=text;
+    $("text").textContent=before+text;$("more").hidden=false;return true;
+  }catch(e){$("msg").textContent=errText(e);$("text").textContent=before;return false}
+  finally{lock(false)}
+}
+$("f").onsubmit=e=>{e.preventDefault();if(busy)return;lesson=$("lesson").value;level=$("level").value;explanation="";$("more").hidden=true;$("quiz").hidden=true;chat({action:"explain"})};
+$("qf").onsubmit=async e=>{e.preventDefault();const q=$("q").value;if(await chat({action:"ask",question:q},"سؤالك: "+q))$("q").value=""};
+function el(tag,text,cls){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n}
+$("test").onclick=async()=>{
+  if(busy)return;lock(true);
+  const box=$("quiz");box.hidden=false;box.textContent="أجهّز الاختبار...";
+  try{
+    const {quiz}=await api({action:"quiz"});
+    if(!Array.isArray(quiz)||!quiz.every(x=>Array.isArray(x.options)&&x.options[x.answer]!==undefined))throw new Error("json");
+    render(quiz);
+  }catch(e){box.textContent=errText(e)}
+  finally{lock(false)}
+};
+function render(data){
+  const box=$("quiz");box.textContent="";box.append(el("h2","الاختبار"));
+  const picks=[];
+  const sets=data.map((x,i)=>{
+    const fs=el("fieldset","");fs.append(el("legend",(i+1)+". "+x.q));
+    x.options.forEach((o,j)=>{const b=el("button",String(o),"opt");b.type="button";b.setAttribute("aria-pressed","false");
+      b.onclick=()=>{picks[i]=j;fs.querySelectorAll("button").forEach((c,k)=>{c.classList.toggle("sel",k===j);c.setAttribute("aria-pressed",k===j)})};fs.append(b)});
+    box.append(fs);return fs});
+  const done=el("button","صحّح الاختبار","main"),out=el("p","");
+  done.onclick=()=>{
+    if(data.some((_,i)=>picks[i]===undefined)){out.textContent="جاوب على كل الأسئلة أول.";return}
+    let score=0;
+    data.forEach((x,i)=>{const bs=sets[i].querySelectorAll("button");bs.forEach(b=>b.disabled=true);
+      const ok=picks[i]===Number(x.answer);if(ok)score++;else{bs[picks[i]].classList.add("no");bs[picks[i]].append(" ✗")}
+      bs[x.answer].classList.add("ok");bs[x.answer].append(" ✓");sets[i].append(el("p",x.why||"","why"))});
+    out.textContent=`درجتك ${score} من ${data.length}`;done.hidden=true};
+  box.append(done,out);box.scrollIntoView({behavior:"smooth"});
+}
+</script>
+</body>
+</html>
